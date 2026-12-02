@@ -606,6 +606,10 @@ ile dinamik olarak belirlenerek `mpmath` ile hesaplanır. Bu, küçük $\alpha$ 
 
 ## Sürüm Geçmişi
 
+0.1.8
+================================
+SciPy'ın x=100x=100 x=100'de çöküp 0 döndürürken, mlfp'nin asimptotik geçiş sayesinde makine hassasiyetini korur.
+
 0.1.7 özellikleri (0.1.6'e göre)
 ================================
 Modül sayısı: +analyzer, +process, +lindblad
