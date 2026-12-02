@@ -20,6 +20,7 @@ experiments.
 
 from __future__ import annotations
 
+import warnings
 import numpy as np
 import scipy.linalg as sla
 from numpy.typing import ArrayLike, NDArray
@@ -32,10 +33,14 @@ __all__ = [
     "build_bdg_hamiltonian",
     "kitaev_chain",
     "solve_fractional_bdg",
+    "solve_fractional_bdg_stepping",
     "bdg_spectrum",
     "find_majorana_modes",
     "majorana_localization",
 ]
+
+# mlfp'nin karmaşık düzlemdeki asimptotik hatalarına karşı güvenli spektral yarıçap limiti
+SAFE_SPECTRAL_RADIUS = 15.0
 
 
 # ============================================================================
@@ -140,7 +145,8 @@ def solve_fractional_bdg(
     hbar: float = 1.0,
     method: str = "schur",
     tolerance: float = 1e-13,
-) -> NDArray[np.complex128]:
+    return_norm: bool = False,
+) -> NDArray[np.complex128] | tuple[NDArray[np.complex128], float]:
     r"""
     Solve (iħ)^α ∂_t^α Ψ = H_BdG Ψ, Ψ(0) = Ψ₀.
 
@@ -157,10 +163,13 @@ def solve_fractional_bdg(
     hbar : float, default 1.0
     method : {"auto", "eigen", "schur", "contour"}
     tolerance : float
+    return_norm : bool, default False
+        If True, returns (Psi_t, ||Psi_t||) instead of just Psi_t.
 
     Returns
     -------
     Psi_t : ndarray, shape (2N,), complex128
+    norm_t : float (only if return_norm=True)
 
     Notes
     -----
@@ -179,10 +188,95 @@ def solve_fractional_bdg(
     i_hbar_alpha = (1j * hbar) ** alpha
     A = H_BdG * (t ** alpha) / i_hbar_alpha
 
+    # SPEKTRAL YARICAP GÜVENLİK KONTROLÜ
+    # mlfp'nin karmaşık düzlemde büyük |z| değerlerinde (özellikle sanal eksen ve Stokes sınırlarında)
+    # asimptotik açılım hataları üretebileceği bilinmektedir.
+    rho_A = float(np.max(np.abs(np.linalg.eigvals(A))))
+    if rho_A > SAFE_SPECTRAL_RADIUS:
+        warnings.warn(
+            f"Spectral radius ρ(A)={rho_A:.2f} exceeds safe limit {SAFE_SPECTRAL_RADIUS}. "
+            f"mlfp may produce unphysical blow-ups in the complex plane for large t. "
+            f"Consider using solve_fractional_bdg_stepping() with smaller time steps.",
+            RuntimeWarning
+        )
+
     ml = MittagLefflerMatrix(
         alpha=alpha, beta=1.0, method=method, tolerance=tolerance,
     )
-    return ml(A) @ psi0_arr
+    psi_t = ml(A) @ psi0_arr
+
+    if return_norm:
+        norm_t = float(np.linalg.norm(psi_t))
+        return psi_t, norm_t
+    
+    return psi_t
+
+
+# ============================================================================
+# Fractional BdG evolution with time-stepping (product formula)
+# ============================================================================
+def solve_fractional_bdg_stepping(
+    H_0: ArrayLike,
+    Delta: ArrayLike | float,
+    psi0: ArrayLike,
+    t: float,
+    *,
+    n_steps: int = 100,
+    alpha: float = 1.0,
+    hbar: float = 1.0,
+    method: str = "schur",
+    tolerance: float = 1e-13,
+    return_history: bool = False,
+) -> NDArray[np.complex128] | tuple[NDArray[np.complex128], NDArray[np.float64]]:
+    r"""
+    Solve fractional BdG using time-stepping to avoid large spectral radius issues.
+
+    Splits total time `t` into `n_steps` smaller intervals `dt = t / n_steps`.
+    At each step, applies the fractional evolution operator E_{α,1}(A(dt)).
+    
+    Note: For α≠1, the exact semigroup property E_α(A(t1+t2)) = E_α(A t1)E_α(A t2)
+    does NOT hold. However, for small dt this product formula provides a numerically
+    stable approximation that avoids unphysical blow-ups.
+
+    Parameters
+    ----------
+    H_0, Delta : BdG inputs
+    psi0 : ndarray, shape (2N,)
+    t : float (total time)
+    n_steps : int, default 100
+    alpha : float, default 1.0
+    hbar : float, default 1.0
+    method : str
+    tolerance : float
+    return_history : bool, default False
+        If True, returns (Psi_final, norm_history) where norm_history has shape (n_steps+1,).
+
+    Returns
+    -------
+    Psi_final : ndarray, shape (2N,), complex128
+    norm_history : ndarray, shape (n_steps+1,), float64 (only if return_history=True)
+    """
+    dt = t / n_steps
+    psi = np.asarray(psi0, dtype=np.complex128).ravel()
+    
+    norms = []
+    if return_history:
+        norms.append(float(np.linalg.norm(psi)))
+
+    for _ in range(n_steps):
+        # Her adımda rho(A) küçük kalacağı için mlfp çökmez
+        psi = solve_fractional_bdg(
+            H_0, Delta, psi, dt, 
+            alpha=alpha, hbar=hbar, method=method, tolerance=tolerance,
+            return_norm=False
+        )
+        if return_history:
+            norms.append(float(np.linalg.norm(psi)))
+
+    if return_history:
+        return psi, np.array(norms, dtype=np.float64)
+    
+    return psi
 
 
 # ============================================================================
@@ -231,9 +325,11 @@ def find_majorana_modes(
     -------
     dict with keys:
       n_majorana      : int (each Majorana = 1 pair in Nambu, so n_zero/2)
+      n_valid_majorana: int (robust count based on PHS overlap > 0.9)
       energies        : ndarray of zero-eigenvalues
       wavefunctions   : ndarray (n_zero, 2N) row-wise eigenvectors
       localizations   : ndarray of inverse participation ratios
+      phs_overlaps    : ndarray of particle-hole symmetry overlaps |<ψ|C|ψ>|
       is_topological  : bool
     """
     H_BdG = build_bdg_hamiltonian(H_0, Delta)
@@ -250,9 +346,11 @@ def find_majorana_modes(
     if n_zero == 0:
         return {
             "n_majorana": 0,
+            "n_valid_majorana": 0,
             "energies": np.array([], dtype=complex),
             "wavefunctions": np.zeros((0, 2 * N), dtype=complex),
             "localizations": np.array([]),
+            "phs_overlaps": np.array([]),
             "is_topological": False,
         }
 
@@ -260,20 +358,45 @@ def find_majorana_modes(
     zero_vecs = vecs[:, zero_mask].T
 
     ipr = []
+    phs_overlaps = []
+    
+    # Particle-hole operator for BdG: C = τ_x K, where τ_x = [[0, I], [I, 0]]
+    # C|ψ> = [ψ_2^*, ψ_1^*]^T  (ψ_1 is particle part, ψ_2 is hole part)
     for psi in zero_vecs:
-        rho = np.abs(psi) ** 2
-        rho = rho / rho.sum()
+        # Normalization
+        psi_norm = psi / np.linalg.norm(psi)
+        
+        # Inverse Participation Ratio (IPR)
+        rho = np.abs(psi_norm) ** 2
         ipr.append(float((rho ** 2).sum()))
+        
+        # Particle-Hole Symmetry (PHS) overlap
+        # C|ψ> = [ψ[N:]^*, ψ[:N]^*]
+        psi_1 = psi_norm[:N]
+        psi_2 = psi_norm[N:]
+        c_psi = np.concatenate((psi_2.conj(), psi_1.conj()))
+        
+        # Overlap |<ψ|C|ψ>|
+        overlap = float(np.abs(np.vdot(psi_norm, c_psi)))
+        phs_overlaps.append(overlap)
+
     ipr = np.array(ipr)
+    phs_overlaps = np.array(phs_overlaps)
 
     next_eig = float(np.abs(eigs[n_zero])) if n_zero < len(eigs) else np.inf
 
+    # A true Majorana mode should have PHS overlap close to 1.
+    # We count modes with overlap > 0.9 as valid Majoranas.
+    n_valid_majorana = int(np.sum(phs_overlaps > 0.9))
+
     return {
-        "n_majorana": n_zero // 2,
+        "n_majorana": n_zero // 2,  # Keep legacy count for backward compatibility
+        "n_valid_majorana": n_valid_majorana, # New robust count based on PHS
         "energies": zero_eigs,
         "wavefunctions": zero_vecs,
         "localizations": ipr,
-        "is_topological": (n_zero >= 2) and (next_eig > 10 * tol),
+        "phs_overlaps": phs_overlaps,
+        "is_topological": (n_valid_majorana >= 2) and (next_eig > 10 * tol),
     }
 
 
@@ -306,8 +429,9 @@ def majorana_localization(
     left_edges = []
     right_edges = []
     for k, psi in enumerate(modes["wavefunctions"]):
-        u = psi[:N]
-        v = psi[N:]
+        psi_norm = psi / np.linalg.norm(psi)
+        u = psi_norm[:N]
+        v = psi_norm[N:]
         rho = np.abs(u) ** 2 + np.abs(v) ** 2
         rho = rho / rho.sum()
         profiles.append(rho)
