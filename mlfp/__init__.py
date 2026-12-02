@@ -22,9 +22,9 @@ Mittag-Leffler ve Prabhakar fonksiyonlarının hesaplanması.
 Compatible with Python 3.11-3.15.
 """
 
-__version__ = "0.1.8"
+__version__ = "0.1.9"
 __author__ = "Mehmet Keçeci"
-__main__ = "0.1.8"
+__main__ = "0.1.9"
 
 from .mlfp import (
     # Temel eğri sınıfları
