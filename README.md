@@ -608,22 +608,20 @@ ile dinamik olarak belirlenerek `mpmath` ile hesaplanır. Bu, küçük $\alpha$ 
 
 0.1.9
 ================================
-🇹🇷 Türkçe — mlfp 0.1.9 Sürüm Notları
-
-Sayısal Hassasiyet & Performans İyileştirmeleri (0.1.9)
-• Tam Harita Makine Hassasiyeti (< 10⁻¹⁴): Negatif gerçel (\(E_{\alpha,1}(-x)\)), karmaşık düzlem (\(E_{\alpha,1}(ix)\)) ve üç parametreli Prabhakar (\(E_{\alpha,1}^{\gamma}(-x)\)) rejimlerinin tamamında bağıl hata \(10^{-14}\) altına indirildi (%100 başarı).
-• Geliştirilmiş OPC Kutup & Stokes Koruması: Ana Riemann yaprağındaki (\(-\pi < \arg(s) < \pi\)) tüm kutupların eksiksiz yakalanması sağlandı; Stokes çizgisi yakınındaki karmaşık argümanlar için adaptif hassasiyet geçişi eklendi.
-• İşaret Salınımlı Seri İptal Koruması: Pozitif gerçel eksen (\(\lvert{}z\rvert{} \le 1.5\)) ile negatif/karmaşık eksenler (\(\lvert{}z\rvert{} \le 0.6\)) için ayrıştırılmış Taylor geçiş eşikleri tanımlanarak katastrofik basamak kaybı önlendi.
-• Hızlı Prabhakar Değerlendiricisi (\(\gamma \neq 1\)): Negatif gerçel eksende çok panelli tepe-merkezli Gauss-Legendre kuadratürü ve asimptotik açılım hibriti eklenerek yavaş mpmath seri yedeklemesine kıyasla büyük hız artışı sağlandı.
+mlfp 0.1.9 Sürüm Notları (Türkçe)
+Sayısal Hassasiyet ve Performans İyileştirmeleri (0.1.9)
+• Tam Harita Makine Hassasiyeti (< 10^-14): Negatif gerçel E_{alpha,1}(-x), karmaşık düzlem E_{alpha,1}(ix) ve üç parametreli Prabhakar E_{alpha,1}^gamma(-x) rejimlerinin tamamında bağıl hata 10^-14 altına indirildi (%100 başarı).
+• Geliştirilmiş OPC Kutup ve Stokes Koruması: Ana Riemann yaprağındaki (-pi < arg(s) < pi) tüm kutupların eksiksiz yakalanması sağlandı ve Stokes çizgisi yakınındaki karmaşık argümanlar için adaptif hassasiyet geçişi eklendi.
+• İşaret Salınımlı Seri İptal Koruması: Pozitif gerçel eksen (|z| <= 1.5) ile negatif ve karmaşık eksenler (|z| <= 0.6) için ayrıştırılmış Taylor geçiş eşikleri tanımlanarak katastrofik basamak kaybı önlendi.
+• Hızlı Prabhakar Değerlendiricisi (gamma != 1): Negatif gerçel eksende çok panelli tepe-merkezli Gauss-Legendre kuadratürü ve asimptotik açılım hibriti eklenerek yavaş mpmath seri yedeklemesine kıyasla yüksek hız artışı sağlandı.
 • Kutup-Güvenli Asimptotik Açılım: rgamma sıfır geçişlerinde serinin erken kesilmesi engellendi.
 
-🇬🇧 English — mlfp 0.1.9 Release Notes
-
-Numerical Accuracy & Performance Improvements (0.1.9)
-• Full-Domain Machine Precision (< 10⁻¹⁴): Reduced relative error below \(10^{-14}\) across 100% of the tested parameter space (\(\alpha \in [0.1, 1.0]\), \(\lvert{}z\rvert{} \in [0.1, 50]\)) for negative real (\(E_{\alpha,1}(-x)\)), complex (\(E_{\alpha,1}(ix)\)), and three-parameter Prabhakar (\(E_{\alpha,1}^{\gamma}(-x)\)) functions.
-• Enhanced OPC Pole & Stokes-Line Guard: Fixed principal Riemann branch pole filtering (\(-\pi < \arg(s) < \pi\)) and added adaptive high-precision routing near Stokes lines in the complex plane.
-• Cancellation-Safe Series Thresholds: Separated Taylor series thresholds for positive real (\(\lvert{}z\rvert{} \le 1.5\)) vs. negative/complex (\(\lvert{}z\rvert{} \le 0.6\)) arguments to prevent catastrophic cancellation in alternating series.
-• Fast Prabhakar Evaluator (\(\gamma \neq 1\)): Added a peak-centered multi-panel Gauss–Legendre quadrature + asymptotic hybrid path on the negative real axis, eliminating slow mpmath series fallbacks.
+mlfp 0.1.9 Release Notes (English)
+Numerical Accuracy and Performance Improvements (0.1.9)
+• Full-Domain Machine Precision (< 10^-14): Reduced relative error below 10^-14 across 100% of the tested parameter space (alpha in [0.1, 1.0], |z| in [0.1, 50]) for negative real E_{alpha,1}(-x), complex E_{alpha,1}(ix), and three-parameter Prabhakar E_{alpha,1}^gamma(-x) functions.
+• Enhanced OPC Pole and Stokes-Line Guard: Fixed principal Riemann branch pole filtering (-pi < arg(s) < pi) and added adaptive high-precision routing near Stokes lines in the complex plane.
+• Cancellation-Safe Series Thresholds: Separated Taylor series thresholds for positive real (|z| <= 1.5) vs. negative and complex (|z| <= 0.6) arguments to prevent catastrophic cancellation in alternating series.
+• Fast Prabhakar Evaluator (gamma != 1): Added a peak-centered multi-panel Gauss-Legendre quadrature and asymptotic hybrid path on the negative real axis, eliminating slow mpmath series fallbacks.
 • Pole-Safe Asymptotic Expansion: Prevented premature truncation at rgamma zeros during asymptotic summation.
 
 
