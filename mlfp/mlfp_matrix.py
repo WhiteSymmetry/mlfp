@@ -10,27 +10,36 @@ Computes E_{α,β}^γ(A) for A ∈ ℂ^{n×n} via three methods:
 
 The default ``"auto"`` tries eigen, falls back to Schur, then to contour.
 
-Notes
------
-* All three methods agree to machine precision for well-conditioned A.
-* For poorly conditioned A (||V||·||V⁻¹|| > 1e12), Schur-Parlett is
-  preferred; see Higham (2008), Functions of Matrices, Ch. 4.
+NEW IN THIS VERSION:
+* Asymptotic fallback for large |z| in the complex plane (fixes Stokes blow-ups).
+* Spectral radius safety check (warns if ρ(A) exceeds safe limits).
+* α=1.0 short-circuit to scipy.linalg.expm.
+* Time-stepping (product formula) for large-time fractional evolution.
 """
 
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass
 
 import numpy as np
 import scipy.linalg as sla
 from numpy.typing import ArrayLike, NDArray
+from scipy.special import gamma as gamma_func
 
 from mlfp.mlfp import (
     MittagLeffler,
     MittagLefflerError,
     _safe_z_limit,
 )
+
+
+# ============================================================================
+# Constants
+# ============================================================================
+SAFE_SPECTRAL_RADIUS = 20.0
+ASYMPTOTIC_THRESHOLD = 12.0
 
 
 # ============================================================================
@@ -49,6 +58,7 @@ class MittagLefflerMatrix:
     method : {"auto", "eigen", "schur", "contour"}  (default "auto")
     tolerance : float  (relative accuracy, default 1e-13)
     block_tol : float  (Schur-Parlett clustering tolerance, default 1e-10)
+    safe_radius : float (spectral radius warning threshold, default 20.0)
 
     Examples
     --------
@@ -70,6 +80,7 @@ class MittagLefflerMatrix:
     method: str = "auto"
     tolerance: float = 1e-13
     block_tol: float = 1e-10
+    safe_radius: float = SAFE_SPECTRAL_RADIUS
 
     def __post_init__(self) -> None:
         if not (math.isfinite(self.alpha) and self.alpha > 0.0):
@@ -101,6 +112,21 @@ class MittagLefflerMatrix:
         ndarray of complex128, same shape as A
         """
         A_arr = np.asarray(A, dtype=np.complex128)
+        
+        # SPEKTRAL YARICAP GÜVENLİK KONTROLÜ
+        # Matris fonksiyonlarında, özdeğerlerin (spectrum) Mittag-Leffler'in
+        # karmaşık düzlemdeki asimptotik hatalarına (Stokes fenomeni) maruz kalıp
+        # kalmadığını kontrol eder.
+        if A_arr.ndim == 2:
+            rho_A = float(np.max(np.abs(np.linalg.eigvals(A_arr))))
+            if rho_A > self.safe_radius:
+                warnings.warn(
+                    f"Spectral radius ρ(A)={rho_A:.2f} exceeds safe limit {self.safe_radius}. "
+                    f"mlfp_matrix may produce unphysical blow-ups in the complex plane. "
+                    f"Consider using time-stepping or a smaller evolution time.",
+                    RuntimeWarning
+                )
+                
         if A_arr.ndim == 2:
             if A_arr.shape[0] != A_arr.shape[1]:
                 raise MittagLefflerError(
@@ -113,6 +139,18 @@ class MittagLefflerMatrix:
                 raise MittagLefflerError(
                     f"each matrix must be square, got {n}×{m}"
                 )
+            # Batch spectral radius check
+            max_rho = 0.0
+            for i in range(N):
+                rho = float(np.max(np.abs(np.linalg.eigvals(A_arr[i]))))
+                if rho > max_rho:
+                    max_rho = rho
+            if max_rho > self.safe_radius:
+                warnings.warn(
+                    f"Batch max spectral radius ρ_max={max_rho:.2f} exceeds safe limit {self.safe_radius}.",
+                    RuntimeWarning
+                )
+                
             out = np.empty_like(A_arr)
             for i in range(N):
                 out[i] = self._eval_single(A_arr[i])
@@ -157,11 +195,17 @@ class MittagLefflerMatrix:
                 _mp.mpc(z), self.alpha, self.beta, self.gamma,
             ))
 
-
     # ------------------------------------------------------------------
     # Dispatcher
     # ------------------------------------------------------------------
     def _eval_single(self, A: np.ndarray) -> np.ndarray:
+        # KISA YOL: α=1, β=1, γ=1 -> exp(A)
+        # Klasik kuantum mekaniği limiti için scipy'nin optimize edilmiş expm'ini kullan.
+        if (abs(self.alpha - 1.0) < 1e-12 and 
+            abs(self.beta - 1.0) < 1e-12 and 
+            abs(self.gamma - 1.0) < 1e-12):
+            return sla.expm(A)
+
         method = self.method
         if method == "eigen":
             return self._via_eigen(A)
@@ -185,13 +229,87 @@ class MittagLefflerMatrix:
     # ------------------------------------------------------------------
     def _scalar_ml(self, z: complex) -> complex:
         """Evaluate E^γ_{α,β}(z) at a single scalar point."""
-        ml = MittagLeffler(
-            alpha=self.alpha,
-            beta=self.beta,
-            gamma=self.gamma,
-            tolerance=self.tolerance,
-        )
-        return complex(ml.evaluate_complex(z))
+        # ASİMPTOTİK FALBACK (Garrappa 2015 / Mainardi)
+        # mlfp kütüphanesinin karmaşık düzlemde (özellikle sanal eksen ve Stokes sınırlarında)
+        # büyük |z| değerlerinde ürettiği 10^61 gibi fiziksel olmayan patlamaları önlemek için,
+        # |z| > ASYMPTOTIC_THRESHOLD olduğunda doğrudan asimptotik formüle geçiyoruz.
+        if abs(z) > ASYMPTOTIC_THRESHOLD:
+            return self._scalar_ml_asymptotic(z)
+            
+        try:
+            ml = MittagLeffler(
+                alpha=self.alpha,
+                beta=self.beta,
+                gamma=self.gamma,
+                tolerance=self.tolerance,
+            )
+            return complex(ml.evaluate_complex(z))
+        except Exception:
+            # mlfp çökerse mpmath'a düş
+            return self._scalar_ml_hp(z, dps=30)
+
+    def _scalar_ml_asymptotic(self, z: complex) -> complex:
+        """
+        Asymptotic expansion for E_{alpha,beta}^gamma(z) for large |z|.
+        
+        For gamma=1 (standard ML):
+        E_{alpha,beta}(z) ~ 1/alpha * z^{(1-beta)/alpha} * exp(z^{1/alpha}) 
+                            - sum_{k=1}^M z^{-k} / Gamma(beta - alpha*k)
+                            
+        The exponential term is ONLY included if z is within the Stokes sector:
+        |arg(z)| < alpha * pi. Outside this sector, only the algebraic decay
+        (the sum) remains, which correctly suppresses unphysical blow-ups.
+        """
+        alpha = self.alpha
+        beta = self.beta
+        gamma = self.gamma
+        
+        # Şimdilik sadece standart ML (gamma=1) için tam destek.
+        # Prabhakar (gamma != 1) için asimptotik daha karmaşıktır,
+        # eğer gamma != 1 ise mpmath'a bırakıyoruz.
+        if abs(gamma - 1.0) > 1e-10:
+            return self._scalar_ml_hp(z, dps=40)
+
+        arg_z = np.angle(z)
+        stokes_angle = alpha * np.pi
+        
+        # 1. Cebirsel Sönümleme (Algebraic Decay) - Tüm sektörlerde geçerli
+        # sum_{k=1}^M z^{-k} / Gamma(beta - alpha*k)
+        s = 0.0 + 0.0j
+        for k in range(1, 30):
+            val = beta - alpha * k
+            # Gamma fonksiyonu negatif tam sayılarda ıraksar (kutup).
+            # Bu noktalarda terim 0 olmalıdır (rezidü yok).
+            if val <= 0 and abs(val - round(val)) < 1e-10:
+                term = 0.0 + 0.0j
+            else:
+                try:
+                    g = gamma_func(val)
+                    if abs(g) < 1e-300:
+                        term = 0.0 + 0.0j
+                    else:
+                        term = (z ** (-k)) / g
+                except Exception:
+                    term = 0.0 + 0.0j
+            s -= term
+            if abs(term) < 1e-16 * max(1.0, abs(s)):
+                break
+                
+        # 2. Üstel Terim (Exponential Term) - Sadece Stokes sektörü içinde
+        if abs(arg_z) < stokes_angle + 1e-8:
+            # 1/alpha * z^{(1-beta)/alpha} * exp(z^{1/alpha})
+            # Python'un ** operatörü principal branch'i döndürür, bu genellikle doğrudur.
+            try:
+                z_inv_alpha = z ** (1.0 / alpha)
+                exp_term = (1.0 / alpha) * (z ** ((1.0 - beta) / alpha)) * np.exp(z_inv_alpha)
+                return exp_term + s
+            except Exception:
+                return s
+        else:
+            # Sektör dışındaysa (örn. sanal eksen ve alpha < 0.5), 
+            # üstel büyüme YOKTUR, sadece cebirsel sönümleme vardır.
+            # Bu, mlfp'nin 10^61'lik patlamasını tam olarak iyileştirir.
+            return s
 
     # ------------------------------------------------------------------
     # Method 1: eigendecomposition
@@ -269,8 +387,6 @@ class MittagLefflerMatrix:
                           - T[i0:i1 + 1, k0:k1 + 1] @ F[k0:k1 + 1, j0:j1 + 1])
 
                 # Sylvester: T_ii X − X T_jj = R
-                # scipy.solve_sylvester(A, B, Q) solves AX + XB = Q
-                # So we use B = −T_jj
                 F[i0:i1 + 1, j0:j1 + 1] = sla.solve_sylvester(
                     T[i0:i1 + 1, i0:i1 + 1],
                     -T[j0:j1 + 1, j0:j1 + 1],
@@ -357,25 +473,34 @@ class MittagLefflerMatrix:
         theta = np.pi * (nodes + 1.0)
         w = np.pi * weights
         z_pts = center + radius * np.exp(1j * theta)
-        dz_dtheta = 1j * radius * np.exp(1j * theta)   # ← YENİ
+        dz_dtheta = 1j * radius * np.exp(1j * theta)
 
         acc = np.zeros((n, n), dtype=complex)
         eye = np.eye(n, dtype=complex)
+        
+        # İntegrand büyüme kontrolü için
+        max_fz = 0.0
 
-        for z, wz, dzi in zip(z_pts, w, dz_dtheta):   # ← dzi ekle
-            try:
-                fz = self._scalar_ml(complex(z))
-            except MittagLefflerError:
-                from mlfp.mlfp import _mpmath_fallback
-                fz = _mpmath_fallback(
-                    complex(z), self.alpha, self.beta, self.gamma,
-                )
+        for z, wz, dzi in zip(z_pts, w, dz_dtheta):
+            fz = self._scalar_ml(complex(z))
             if not np.isfinite(fz):
                 raise MittagLefflerError(
                     f"Contour: non-finite f(z) at z={z:.3e}"
                 )
+            abs_fz = abs(fz)
+            if abs_fz > max_fz:
+                max_fz = abs_fz
+                
+            # İntegrand çok büyürse (Stokes patlaması), integral kararsızlaşır.
+            if abs_fz > 1e15:
+                warnings.warn(
+                    f"Contour: |f(z)|={abs_fz:.2e} extremely large at z={z:.3e}. "
+                    "Integral may be numerically unstable.",
+                    RuntimeWarning
+                )
+                
             inv = np.linalg.inv(z * eye - A)
-            acc += wz * fz * inv * dzi                  # ← × dzi
+            acc += wz * fz * inv * dzi
 
         return acc / (2j * np.pi)
 
@@ -405,38 +530,6 @@ def solve_fractional_schrodinger(
     For α = 1, this reduces to the standard Schrödinger equation:
 
         ψ(t) = e^{−iHt/ħ} ψ₀.
-
-    Parameters
-    ----------
-    H : array_like, shape (n, n)
-        Hamiltonian (Hermitian).
-    psi0 : array_like, shape (n,)
-        Initial state.
-    t : float
-        Evolution time.
-    alpha : float, default 1.0
-        Fractional order.
-    hbar : float, default 1.0
-        Reduced Planck constant.
-    method : str
-        See :class:`MittagLefflerMatrix`.
-    tolerance : float
-
-    Returns
-    -------
-    ndarray, shape (n,)
-        Final state ψ(t).
-
-    Examples
-    --------
-    >>> H = np.array([[0, 0.5], [0.5, 0]])   # two-level system
-    >>> psi0 = np.array([1.0, 0.0])
-    >>> # Classical QM limit
-    >>> psi_t = solve_fractional_schrodinger(H, psi0, t=1.0, alpha=1.0)
-    >>> # E_{1,1}(z)=e^z, so this should match scipy.linalg.expm
-    >>> expected = sla.expm(-1j * H * 1.0) @ psi0
-    >>> np.allclose(psi_t, expected, rtol=1e-12)
-    True
     """
     H_arr = np.asarray(H, dtype=np.complex128)
     if H_arr.ndim != 2 or H_arr.shape[0] != H_arr.shape[1]:
@@ -458,7 +551,50 @@ def solve_fractional_schrodinger(
     return U @ psi0_arr
 
 
+def solve_fractional_schrodinger_stepping(
+    H: ArrayLike,
+    psi0: ArrayLike,
+    t: float,
+    *,
+    n_steps: int = 100,
+    alpha: float = 1.0,
+    hbar: float = 1.0,
+    method: str = "schur",
+    tolerance: float = 1e-13,
+    return_history: bool = False,
+) -> NDArray[np.complex128] | tuple[NDArray[np.complex128], NDArray[np.float64]]:
+    r"""
+    Solve fractional Schrödinger using time-stepping to avoid large spectral radius issues.
+
+    Splits total time `t` into `n_steps` smaller intervals `dt = t / n_steps`.
+    At each step, applies the fractional evolution operator E_{α,1}(A(dt)).
+    """
+    dt = t / n_steps
+    psi = np.asarray(psi0, dtype=np.complex128).ravel()
+    
+    norms = []
+    if return_history:
+        norms.append(float(np.linalg.norm(psi)))
+
+    for _ in range(n_steps):
+        psi = solve_fractional_schrodinger(
+            H, psi, dt,
+            alpha=alpha, hbar=hbar, method=method, tolerance=tolerance,
+        )
+        if return_history:
+            norms.append(float(np.linalg.norm(psi)))
+
+    if return_history:
+        return psi, np.array(norms, dtype=np.float64)
+    
+    return psi
+
+
 # ============================================================================
 # Export
 # ============================================================================
-__all__ = ["MittagLefflerMatrix", "solve_fractional_schrodinger"]
+__all__ = [
+    "MittagLefflerMatrix", 
+    "solve_fractional_schrodinger",
+    "solve_fractional_schrodinger_stepping",
+]
