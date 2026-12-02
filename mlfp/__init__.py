@@ -75,6 +75,10 @@ from .mlfp import (
     build_lindbladian,
     kitaev_chain_hamiltonian,
     kitaev_winding,
+    _try_asymptotic_two_parameter,
+    _opc_high_precision_transition,
+    _prabhakar_neg_real_fast,
+    _gl_panel,
 
 
 )
@@ -150,4 +154,8 @@ __all__ = [
     "build_lindbladian",
     "kitaev_chain_hamiltonian",
     "kitaev_winding",
+    "_try_asymptotic_two_parameter",
+    "_opc_high_precision_transition",
+    "_prabhakar_neg_real_fast",
+    "_gl_panel",
 ]
