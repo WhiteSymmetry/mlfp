@@ -609,30 +609,54 @@ ile dinamik olarak belirlenerek `mpmath` ile hesaplanır. Bu, küçük $\alpha$ 
 0.1.9
 ================================
 
+mlfp 0.1.9 Sürüm Notları (Türkçe)
+
 Sayısal Hassasiyet ve Performans İyileştirmeleri (0.1.9)
 
-• Tam Harita Makine Hassasiyeti (< 10^-14): Negatif gerçel E_{alpha,1}(-x), karmaşık düzlem E_{alpha,1}(ix) ve üç parametreli Prabhakar E_{alpha,1}^gamma(-x) rejimlerinin tamamında bağıl hata 10^-14 altına indirildi (%100 başarı).
+- Tam Harita Makine Hassasiyeti (< 10^-14): Negatif gerçel E_{alpha,1}(-x), karmaşık düzlem E_{alpha,1}(ix) ve üç parametreli Prabhakar E_{alpha,1}^gamma(-x) rejimlerinin tamamında bağıl hata 10^-14 altına indirildi (%100 başarı).
+- Geliştirilmiş OPC Kutup ve Stokes Koruması: Ana Riemann yaprağındaki (-pi < arg(s) < pi) tüm kutupların eksiksiz yakalanması sağlandı ve Stokes çizgisi yakınındaki karmaşık argümanlar için adaptif hassasiyet geçişi eklendi.
+- İşaret Salınımlı Seri İptal Koruması: Pozitif gerçel eksen (|z| <= 1.5) ile negatif ve karmaşık eksenler (|z| <= 0.6) için ayrıştırılmış Taylor geçiş eşikleri tanımlanarak katastrofik basamak kaybı önlendi.
+- Hızlı Prabhakar Değerlendiricisi (gamma != 1): Negatif gerçel eksende çok panelli tepe-merkezli Gauss-Legendre kuadratürü ve asimptotik açılım hibriti eklenerek yavaş mpmath seri yedeklemesine kıyasla yüksek hız artışı sağlandı.
+- Kutup-Güvenli Asimptotik Açılım: rgamma sıfır geçişlerinde serinin erken kesilmesi engellendi.
 
-• Geliştirilmiş OPC Kutup ve Stokes Koruması: Ana Riemann yaprağındaki (-pi < arg(s) < pi) tüm kutupların eksiksiz yakalanması sağlandı ve Stokes çizgisi yakınındaki karmaşık argümanlar için adaptif hassasiyet geçişi eklendi.
+Fizik Modülleri ve Matris Kararlılık İyileştirmeleri (0.1.9)
 
-• İşaret Salınımlı Seri İptal Koruması: Pozitif gerçel eksen (|z| <= 1.5) ile negatif ve karmaşık eksenler (|z| <= 0.6) için ayrıştırılmış Taylor geçiş eşikleri tanımlanarak katastrofik basamak kaybı önlendi.
+- Spektral Yarıçap Güvenlik Koruması: Hem mlfp_bdg hem de mlfp_matrix modüllerine rho(A) (spektral yarıçap) izleme eklendi. SAFE_SPECTRAL_RADIUS (varsayılan 20.0) aşıldığında RuntimeWarning üretilerek kullanıcı zaman-adımı yöntemine yönlendirilir; böylece büyük evrim zamanlarında karmaşık düzlemdeki asimptotik patlamaların önüne geçilir. Batch (3D) matrisler için maksimum rho toplu olarak denetlenir.
+- Zaman-Adımı (Product Formula) Evrimi: solve_fractional_bdg_stepping ve solve_fractional_schrodinger_stepping fonksiyonları eklendi. Büyük evrim zamanlarında t, n_steps küçük adıma bölünerek spektral yarıçabın her adımda güvenli bölgede kalması sağlanır. return_history ile normun zaman içindeki değişimi (üniterlikten sapma) izlenebilir.
+- Particle-Hole Simetrisi (PHS) Tabanlı Majorana Tespiti: find_majorana_modes artık sadece |E| < tol koşuluna değil, C = tau_x * K operatörüyle hesaplanan |<psi|C|psi>| örtüşmesine de bakar. n_valid_majorana (örtüşme > 0.9) ve phs_overlaps çıktıları eklendi; is_topological kararı bu sağlam kritere bağlandı.
+- alpha = 1.0 Klasik Limit Kısa Yolu: MittagLefflerMatrix, alpha = beta = gamma = 1 tespit ettiğinde tüm ML algoritmalarını atlayıp doğrudan scipy.linalg.expm(A) çağırır (hem hız hem makine hassasiyeti).
+- Asimptotik Fallback Katmanı: Skaler düzeydeki Stokes korumasına ek olarak, matris değerlendiricisine |z| > 12 için sektör-duyarlı asimptotik açılım eklendi. Stokes sektörü dışında (|arg z| > alpha*pi) üstel terim bastırılarak yalnızca cebirsel sönümleme döndürülür.
+- Contour İntegral Kararlılık İzleme: Cauchy integrali sırasında kontur üzerindeki |f(z)| değerleri izlenir; 10^15'i aşan değerlerde sayısal kararsızlık uyarısı verilir.
+- Normalize Edilmiş IPR ve Yoğunluk Profilleri: Majorana dalga fonksiyonları ||psi|| = 1'e normalize edilerek Inverse Participation Ratio ve site-çözünürlüklü yoğunluk hesaplamalarındaki sayısal tutarlılık artırıldı.
 
-• Hızlı Prabhakar Değerlendiricisi (gamma != 1): Negatif gerçel eksende çok panelli tepe-merkezli Gauss-Legendre kuadratürü ve asimptotik açılım hibriti eklenerek yavaş mpmath seri yedeklemesine kıyasla yüksek hız artışı sağlandı.
+Doğrulama
 
-• Kutup-Güvenli Asimptotik Açılım: rgamma sıfır geçişlerinde serinin erken kesilmesi engellendi.
+- Karmaşık düzlem benchmark'ı (sanal eksen, sektör sınırı, alpha -> 1 Stokes geçişi dahil) artık tüm rejimlerde |err| < 10^-15 ile %100 başarılıdır. Reel eksen benchmark'ında x = 100, alpha = 0.3 için bağıl hata 1.73e-18'e düşürülmüş; önceki sürümde gözlenen 10^61'lik asimptotik patlama tamamen giderilmiştir.
+
 
 mlfp 0.1.9 Release Notes (English)
 
 Numerical Accuracy and Performance Improvements (0.1.9)
-• Full-Domain Machine Precision (< 10^-14): Reduced relative error below 10^-14 across 100% of the tested parameter space (alpha in [0.1, 1.0], |z| in [0.1, 50]) for negative real E_{alpha,1}(-x), complex E_{alpha,1}(ix), and three-parameter Prabhakar E_{alpha,1}^gamma(-x) functions.
 
-• Enhanced OPC Pole and Stokes-Line Guard: Fixed principal Riemann branch pole filtering (-pi < arg(s) < pi) and added adaptive high-precision routing near Stokes lines in the complex plane.
+- Full-Domain Machine Precision (< 10^-14): Reduced relative error below 10^-14 across 100% of the tested parameter space (alpha in [0.1, 1.0], |z| in [0.1, 50]) for negative real E_{alpha,1}(-x), complex E_{alpha,1}(ix), and three-parameter Prabhakar E_{alpha,1}^gamma(-x) functions.
+- Enhanced OPC Pole and Stokes-Line Guard: Fixed principal Riemann branch pole filtering (-pi < arg(s) < pi) and added adaptive high-precision routing near Stokes lines in the complex plane.
+- Cancellation-Safe Series Thresholds: Separated Taylor series thresholds for positive real (|z| <= 1.5) vs. negative and complex (|z| <= 0.6) arguments to prevent catastrophic cancellation in alternating series.
+- Fast Prabhakar Evaluator (gamma != 1): Added a peak-centered multi-panel Gauss-Legendre quadrature and asymptotic hybrid path on the negative real axis, eliminating slow mpmath series fallbacks.
+- Pole-Safe Asymptotic Expansion: Prevented premature truncation at rgamma zeros during asymptotic summation.
 
-• Cancellation-Safe Series Thresholds: Separated Taylor series thresholds for positive real (|z| <= 1.5) vs. negative and complex (|z| <= 0.6) arguments to prevent catastrophic cancellation in alternating series.
+Physics Modules and Matrix Stability Improvements (0.1.9)
 
-• Fast Prabhakar Evaluator (gamma != 1): Added a peak-centered multi-panel Gauss-Legendre quadrature and asymptotic hybrid path on the negative real axis, eliminating slow mpmath series fallbacks.
+- Spectral-Radius Safety Guard: Added rho(A) (spectral radius) monitoring to both mlfp_bdg and mlfp_matrix. When SAFE_SPECTRAL_RADIUS (default 20.0) is exceeded, a RuntimeWarning is raised and the user is directed to time-stepping, preventing asymptotic blow-ups at large evolution times. Batch (3D) inputs are checked via the maximum rho across the stack.
+- Time-Stepping (Product Formula) Evolution: Added solve_fractional_bdg_stepping and solve_fractional_schrodinger_stepping. For large evolution times, t is split into n_steps small increments so the spectral radius stays in the safe regime at each step. return_history enables tracking norm evolution (deviation from unitarity).
+- Particle-Hole Symmetry (PHS)-Based Majorana Detection: find_majorana_modes now checks not only |E| < tol but also the overlap |<psi|C|psi>| with the C = tau_x * K operator. Added n_valid_majorana (overlap > 0.9) and phs_overlaps outputs; is_topological now relies on this robust criterion.
+- alpha = 1.0 Classical-Limit Short-Circuit: MittagLefflerMatrix detects alpha = beta = gamma = 1 and bypasses all ML algorithms, calling scipy.linalg.expm(A) directly (speed + machine precision).
+- Asymptotic Fallback Layer: In addition to the scalar-level Stokes guard, the matrix evaluator now includes a sector-aware asymptotic expansion for |z| > 12. Outside the Stokes sector (|arg z| > alpha*pi), the exponential term is suppressed and only algebraic decay is returned.
+- Contour Integral Stability Monitoring: During Cauchy integration, |f(z)| values on the contour are tracked; values exceeding 10^15 trigger a numerical-instability warning.
+- Normalized IPR and Density Profiles: Majorana wavefunctions are normalized to ||psi|| = 1, improving numerical consistency in Inverse Participation Ratio and site-resolved density calculations.
 
-• Pole-Safe Asymptotic Expansion: Prevented premature truncation at rgamma zeros during asymptotic summation.
+Validation
+
+- The complex-plane benchmark (imaginary axis, sector boundary, alpha -> 1 Stokes transition included) now achieves 100% success with |err| < 10^-15 across all regimes. On the real-axis benchmark, the relative error at x = 100, alpha = 0.3 was reduced to 1.73e-18; the 10^61 asymptotic blow-up observed in the previous release has been fully eliminated.
 
 
 0.1.8
