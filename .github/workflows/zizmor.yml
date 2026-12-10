@@ -25,7 +25,7 @@ jobs:
       - name: Install the latest version of uv
         #uses: astral-sh/setup-uv@f98e06938123ccabd21905ea5d0069192241f9f1 # v8.3.1
         #uses: astral-sh/setup-uv@v8.3.2
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # latest v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # latest v10.4.2
         with:
           persist-credentials: false
 
